@@ -142,16 +142,25 @@ test('Dashboard summary separates stored totals from period-matched surplus/defi
 
   customQueryHandler = async (sql) => {
     const norm = sql.replace(/\s+/g, ' ').trim();
+    if (norm.includes('AS generatedUnits') && norm.includes('AS consumedUnits')) {
+      return [[
+        { HouseID: 1, OwnerName: 'Rahul Sharma', Address: 'Whitefield', HouseholdRole: 'PROSUMER', MeterID: 1, MeterNumber: 'MTR1001', MeterStatus: 'ACTIVE', generatedUnits: 33.5, consumedUnits: 8.0 },
+        { HouseID: 2, OwnerName: 'Ananya Rao', Address: 'Marathahalli', HouseholdRole: 'CONSUMER', MeterID: 2, MeterNumber: 'MTR1002', MeterStatus: 'ACTIVE', generatedUnits: 0.0, consumedUnits: 14.0 },
+        { HouseID: 3, OwnerName: 'Kiran Kumar', Address: 'KR Puram', HouseholdRole: 'PROSUMER', MeterID: 3, MeterNumber: 'MTR1003', MeterStatus: 'ACTIVE', generatedUnits: 37.5, consumedUnits: 9.0 },
+        { HouseID: 4, OwnerName: 'Priya Nair', Address: 'Mahadevapura', HouseholdRole: 'CONSUMER', MeterID: 4, MeterNumber: 'MTR1004', MeterStatus: 'ACTIVE', generatedUnits: 0.0, consumedUnits: 16.0 },
+        { HouseID: 5, OwnerName: 'Arjun Reddy', Address: 'Brookefield', HouseholdRole: 'BOTH', MeterID: 5, MeterNumber: 'MTR1005', MeterStatus: 'ACTIVE', generatedUnits: 12.0, consumedUnits: 10.0 },
+      ]];
+    }
     if (norm.includes('FROM HOUSEHOLD h') && norm.includes('totalHouseholds')) {
       return [[{ totalHouseholds: 5, prosumerCount: 2, consumerCount: 2, bothCount: 1 }]];
     }
     if (norm.includes('FROM MICROGRID_METER m') && norm.includes('totalMeters')) {
       return [[{ totalMeters: 5, activeMeters: 5, inactiveMeters: 0, maintenanceMeters: 0 }]];
     }
-    if (norm.includes('FROM ENERGY_GENERATION g')) {
+    if (norm.includes('COALESCE(SUM(g.UnitsGenerated), 0)')) {
       return [[{ totalGeneration: 83.0 }]];
     }
-    if (norm.includes('FROM ENERGY_CONSUMPTION c')) {
+    if (norm.includes('COALESCE(SUM(c.UnitsConsumed), 0)')) {
       return [[{ totalConsumption: 57.0 }]];
     }
     if (norm.includes('FROM P2P_CONTRACT c') && norm.includes('totalContracts')) {
@@ -172,15 +181,6 @@ test('Dashboard summary separates stored totals from period-matched surplus/defi
     }
     if (norm.includes('AS latestMonth')) {
       return [[{ latestMonth: '2026-02' }]];
-    }
-    if (norm.includes('AS generatedUnits') && norm.includes('AS consumedUnits')) {
-      return [[
-        { HouseID: 1, OwnerName: 'Rahul Sharma', Address: 'Whitefield', HouseholdRole: 'PROSUMER', MeterID: 1, MeterNumber: 'MTR1001', MeterStatus: 'ACTIVE', generatedUnits: 33.5, consumedUnits: 8.0 },
-        { HouseID: 2, OwnerName: 'Ananya Rao', Address: 'Marathahalli', HouseholdRole: 'CONSUMER', MeterID: 2, MeterNumber: 'MTR1002', MeterStatus: 'ACTIVE', generatedUnits: 0.0, consumedUnits: 14.0 },
-        { HouseID: 3, OwnerName: 'Kiran Kumar', Address: 'KR Puram', HouseholdRole: 'PROSUMER', MeterID: 3, MeterNumber: 'MTR1003', MeterStatus: 'ACTIVE', generatedUnits: 37.5, consumedUnits: 9.0 },
-        { HouseID: 4, OwnerName: 'Priya Nair', Address: 'Mahadevapura', HouseholdRole: 'CONSUMER', MeterID: 4, MeterNumber: 'MTR1004', MeterStatus: 'ACTIVE', generatedUnits: 0.0, consumedUnits: 16.0 },
-        { HouseID: 5, OwnerName: 'Arjun Reddy', Address: 'Brookefield', HouseholdRole: 'BOTH', MeterID: 5, MeterNumber: 'MTR1005', MeterStatus: 'ACTIVE', generatedUnits: 12.0, consumedUnits: 10.0 },
-      ]];
     }
   };
 
@@ -264,4 +264,69 @@ test('Settlement creation blocks over-allocation beyond contract UnitsAgreed', a
   const body = await res.json();
   assert.equal(body.error.code, 'SETTLEMENT_LIMIT_EXCEEDED');
   assert.equal(body.error.details.remainingUnits, 2);
+});
+
+test('Dashboard chart endpoints return clean series and reject invalid query filters', async () => {
+  const { cookie } = await loginAs('admin@solargrid.local', 'AdminPass123!');
+
+  customQueryHandler = async (sql) => {
+    const norm = sql.replace(/\s+/g, ' ').trim();
+    if (norm.includes('g.GenerationDate AS date')) {
+      return [[{ date: '2026-02-01', totalUnits: 47.5, recordCount: 3 }]];
+    }
+    if (norm.includes("DATE_FORMAT(g.GenerationDate, '%Y-%m') AS month")) {
+      return [[{ month: '2026-02', totalUnits: 83.0, recordCount: 5 }]];
+    }
+    if (norm.includes('h.OwnerName AS ownerName') && norm.includes('FROM ENERGY_GENERATION g')) {
+      return [[{ houseId: 3, ownerName: 'Kiran Kumar', householdRole: 'PROSUMER', totalUnits: 37.5, recordCount: 2 }]];
+    }
+    if (norm.includes('GROUP BY c.ContractStatus')) {
+      return [[{ status: 'ACTIVE', contractCount: 2, totalUnitsAgreed: 15.0, totalValue: 72.5 }]];
+    }
+    if (norm.includes('GROUP BY c.ContractDate')) {
+      return [[{ date: '2026-02-01', contractCount: 2, totalUnitsAgreed: 22.0, totalValue: 116.0 }]];
+    }
+    if (norm.includes('GROUP BY s.SettlementMonth, s.SettlementStatus')) {
+      return [[{ settlementMonth: 'February 2026', settlementStatus: 'PAID', settlementCount: 1, totalUnitsTransferred: 12.0 }]];
+    }
+    if (norm.includes('FROM P2P_CONTRACT c') && norm.includes('LIMIT ?')) {
+      return [[{ ContractID: 1, SellerHouseID: 1, BuyerHouseID: 2, ContractDate: '2026-02-01', UnitsAgreed: 10.0, PricePerUnit: 5.0, ContractStatus: 'ACTIVE', SellerOwnerName: 'Rahul Sharma', BuyerOwnerName: 'Ananya Rao' }]];
+    }
+    if (norm.includes('FROM MONTHLY_SETTLEMENT s') && norm.includes('LIMIT ?')) {
+      return [[{ SettlementID: 1, ContractID: 1, SettlementMonth: 'February 2026', UnitsTransferred: 8.0, SettlementStatus: 'PENDING', SellerHouseID: 1, BuyerHouseID: 2, SellerOwnerName: 'Rahul Sharma', BuyerOwnerName: 'Ananya Rao' }]];
+    }
+  };
+
+  const genChartRes = await fetch(`${baseUrl}/api/dashboard/generation`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(genChartRes.status, 200);
+  const genChartBody = await genChartRes.json();
+  assert.equal(genChartBody.data.daily[0].totalUnits, 47.5);
+  assert.equal(genChartBody.data.monthly[0].month, '2026-02');
+
+  const tradingRes = await fetch(`${baseUrl}/api/dashboard/trading`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(tradingRes.status, 200);
+  const tradingBody = await tradingRes.json();
+  assert.equal(tradingBody.data.contractsByStatus[0].status, 'ACTIVE');
+
+  const recentRes = await fetch(`${baseUrl}/api/dashboard/recent-activity?limit=5`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(recentRes.status, 200);
+  const recentBody = await recentRes.json();
+  assert.equal(recentBody.data.recentContracts.length, 1);
+  assert.equal(recentBody.data.recentSettlements.length, 1);
+
+  const badDateRes = await fetch(`${baseUrl}/api/dashboard/generation?startDate=not-a-date`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(badDateRes.status, 400);
+
+  const badIdRes = await fetch(`${baseUrl}/api/households/abc`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(badIdRes.status, 400);
 });
