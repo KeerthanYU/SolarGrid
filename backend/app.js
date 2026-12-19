@@ -3,7 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import pool from './config/db.js';
-import { csrfProtection } from './middleware/authMiddleware.js';
+import { CSRF_HEADER_NAME, csrfProtection } from './middleware/authMiddleware.js';
 import { errorHandler, notFoundHandler } from './middleware/errorMiddleware.js';
 import { AppError } from './utils/appError.js';
 
@@ -33,7 +33,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-XSRF-TOKEN'],
+    allowedHeaders: ['Content-Type', CSRF_HEADER_NAME],
   })
 );
 

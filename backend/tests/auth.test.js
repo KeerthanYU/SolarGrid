@@ -264,7 +264,7 @@ test('Login sets HTTP-only JWT cookie + CSRF cookie, rejects invalid credentials
   assert.equal(meBody.data.email, 'admin@solargrid.local');
 });
 
-test('CSRF protection blocks state-changing requests without matching X-CSRF-Token and permits valid logout', async () => {
+test('CSRF protection blocks state-changing requests without matching X-XSRF-TOKEN and permits valid logout', async () => {
   const { cookies } = await loginAs('admin@solargrid.local', 'AdminPass123!');
 
   const noCsrfLogout = await fetch(`${baseUrl}/api/auth/logout`, {
@@ -277,11 +277,20 @@ test('CSRF protection blocks state-changing requests without matching X-CSRF-Tok
   const noCsrfBody = await noCsrfLogout.json();
   assert.equal(noCsrfBody.error.code, 'CSRF_TOKEN_INVALID');
 
-  const validLogout = await fetch(`${baseUrl}/api/auth/logout`, {
+  const wrongHeaderNameLogout = await fetch(`${baseUrl}/api/auth/logout`, {
     method: 'POST',
     headers: {
       Cookie: formatCookieHeader(cookies.jar),
       'X-CSRF-Token': cookies.jar['XSRF-TOKEN'],
+    },
+  });
+  assert.equal(wrongHeaderNameLogout.status, 403);
+
+  const validLogout = await fetch(`${baseUrl}/api/auth/logout`, {
+    method: 'POST',
+    headers: {
+      Cookie: formatCookieHeader(cookies.jar),
+      'X-XSRF-TOKEN': cookies.jar['XSRF-TOKEN'],
     },
   });
   assert.equal(validLogout.status, 200);
@@ -300,7 +309,7 @@ test('Role authorization enforces strict ADMIN, PROSUMER, and CONSUMER boundarie
     headers: {
       'Content-Type': 'application/json',
       Cookie: consumerCookie,
-      'X-CSRF-Token': consumerCsrf,
+      'X-XSRF-TOKEN': consumerCsrf,
     },
     body: JSON.stringify({
       ownerName: 'Test Owner',
@@ -328,7 +337,7 @@ test('Role authorization enforces strict ADMIN, PROSUMER, and CONSUMER boundarie
     headers: {
       'Content-Type': 'application/json',
       Cookie: consumerCookie,
-      'X-CSRF-Token': consumerCsrf,
+      'X-XSRF-TOKEN': consumerCsrf,
     },
     body: JSON.stringify({
       sellerHouseId: 2,
@@ -347,7 +356,7 @@ test('Role authorization enforces strict ADMIN, PROSUMER, and CONSUMER boundarie
     headers: {
       'Content-Type': 'application/json',
       Cookie: formatCookieHeader(prosumerAuth.cookies.jar),
-      'X-CSRF-Token': prosumerAuth.cookies.jar['XSRF-TOKEN'],
+      'X-XSRF-TOKEN': prosumerAuth.cookies.jar['XSRF-TOKEN'],
     },
     body: JSON.stringify({
       contractId: 1,
@@ -387,7 +396,7 @@ test('MySQL CHECK_SELLER trigger, CHK_DIFFERENT_HOUSES, and duplicate constraint
     headers: {
       'Content-Type': 'application/json',
       Cookie: adminCookie,
-      'X-CSRF-Token': adminCsrf,
+      'X-XSRF-TOKEN': adminCsrf,
     },
     body: JSON.stringify({
       sellerHouseId: 1,
@@ -408,7 +417,7 @@ test('MySQL CHECK_SELLER trigger, CHK_DIFFERENT_HOUSES, and duplicate constraint
     headers: {
       'Content-Type': 'application/json',
       Cookie: adminCookie,
-      'X-CSRF-Token': adminCsrf,
+      'X-XSRF-TOKEN': adminCsrf,
     },
     body: JSON.stringify({
       sellerHouseId: 1,

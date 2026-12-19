@@ -6,6 +6,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const AUTH_COOKIE_NAME = 'solargrid_token';
 export const CSRF_COOKIE_NAME = 'XSRF-TOKEN';
+export const CSRF_HEADER_NAME = 'X-XSRF-TOKEN';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -166,7 +167,7 @@ export function csrfProtection(req, res, next) {
   }
 
   const csrfCookie = req.cookies?.[CSRF_COOKIE_NAME];
-  const csrfHeader = req.get('x-csrf-token') || req.get('x-xsrf-token');
+  const csrfHeader = req.get(CSRF_HEADER_NAME);
 
   if (!csrfCookie || !csrfHeader || !timingSafeCompare(csrfCookie, csrfHeader)) {
     return next(

@@ -40,7 +40,7 @@ const FOREIGN_KEYS = [
     column: 'SellerHouseID',
     refTable: 'HOUSEHOLD',
     refColumn: 'HouseID',
-    onDelete: 'SET NULL',
+    onDelete: 'RESTRICT',
   },
   {
     name: 'FK_CONTRACT_BUYER',
@@ -48,7 +48,7 @@ const FOREIGN_KEYS = [
     column: 'BuyerHouseID',
     refTable: 'HOUSEHOLD',
     refColumn: 'HouseID',
-    onDelete: 'SET NULL',
+    onDelete: 'RESTRICT',
   },
   {
     name: 'FK_SETTLEMENT_CONTRACT',
@@ -210,6 +210,40 @@ async function checkExistingTrigger(connection, dbName) {
   }
 }
 
+async function checkExistingConstraints(connection, dbName) {
+  const [constraints] = await connection.query(
+    `SELECT CONSTRAINT_NAME, CONSTRAINT_TYPE, TABLE_NAME
+     FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE CONSTRAINT_SCHEMA = ?
+       AND LOWER(TABLE_NAME) = 'p2p_contract'
+       AND LOWER(CONSTRAINT_NAME) = 'chk_different_houses'`,
+    [dbName]
+  );
+
+  if (constraints.length === 0) {
+    console.warn(
+      '[WARN] Constraint CHK_DIFFERENT_HOUSES was not found on P2P_CONTRACT. ' +
+        'Ensure it has been applied from "Assertion and Trigger.sql".'
+    );
+  } else {
+    const c = constraints[0];
+    console.log(
+      `[OK] Existing constraint preserved: ${c.CONSTRAINT_NAME} (${c.CONSTRAINT_TYPE} ON ${c.TABLE_NAME})`
+    );
+  }
+}
+
+async function getTableConstraintNames(connection, dbName, tableName) {
+  const [rows] = await connection.query(
+    `SELECT CONSTRAINT_NAME, CONSTRAINT_TYPE, LOWER(TABLE_NAME) AS tableName
+     FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE CONSTRAINT_SCHEMA = ?
+       AND LOWER(TABLE_NAME) = ?`,
+    [dbName, tableName.toLowerCase()]
+  );
+  return rows;
+}
+
 async function ensureUniqueMeterHouseId(connection, dbName, tableMap, dryRun) {
   const tMeter = tableMap.get('microgrid_meter');
   const [uniqueCols] = await connection.query(
@@ -230,6 +264,16 @@ async function ensureUniqueMeterHouseId(connection, dbName, tableMap, dryRun) {
     return;
   }
 
+  const meterConstraints = await getTableConstraintNames(connection, dbName, 'microgrid_meter');
+  const nameConflict = meterConstraints.find(
+    (c) => c.CONSTRAINT_NAME.toLowerCase() === 'uq_meter_household'
+  );
+  if (nameConflict) {
+    throw new Error(
+      `Constraint name conflict: 'UQ_METER_HOUSEHOLD' (${nameConflict.CONSTRAINT_TYPE}) already exists on MICROGRID_METER.`
+    );
+  }
+
   const sql = `ALTER TABLE \`${tMeter}\` ADD CONSTRAINT UQ_METER_HOUSEHOLD UNIQUE (HouseID)`;
   if (dryRun) {
     console.log(`[DRY-RUN] Would run: ${sql}`);
@@ -240,8 +284,11 @@ async function ensureUniqueMeterHouseId(connection, dbName, tableMap, dryRun) {
   console.log('[APPLIED] Added UNIQUE constraint UQ_METER_HOUSEHOLD on MICROGRID_METER(HouseID)');
 }
 
-async function ensureForeignKeys(connection, dbName, tableMap, dryRun) {
-  const [existingFks] = await connection.query(
+async function getExistingForeignKeys(connection, dbName, tableName = null) {
+  const tableFilter = tableName ? 'AND LOWER(kcu.TABLE_NAME) = ?' : '';
+  const params = tableName ? [dbName, tableName.toLowerCase()] : [dbName];
+
+  const [rows] = await connection.query(
     `SELECT
        kcu.CONSTRAINT_NAME,
        LOWER(kcu.TABLE_NAME) AS tableName,
@@ -255,9 +302,16 @@ async function ensureForeignKeys(connection, dbName, tableMap, dryRun) {
       AND kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME
       AND kcu.TABLE_NAME = rc.TABLE_NAME
      WHERE kcu.TABLE_SCHEMA = ?
-       AND kcu.REFERENCED_TABLE_NAME IS NOT NULL`,
-    [dbName]
+       AND kcu.REFERENCED_TABLE_NAME IS NOT NULL
+       ${tableFilter}`,
+    params
   );
+
+  return rows;
+}
+
+async function ensureForeignKeys(connection, dbName, tableMap, dryRun) {
+  const existingFks = await getExistingForeignKeys(connection, dbName);
 
   for (const fk of FOREIGN_KEYS) {
     const match = existingFks.find(
@@ -278,6 +332,25 @@ async function ensureForeignKeys(connection, dbName, tableMap, dryRun) {
         `[SKIP] Foreign key ${fk.table}.${fk.column} -> ${fk.refTable}.${fk.refColumn} already exists (${match.CONSTRAINT_NAME})`
       );
       continue;
+    }
+
+    const nameConflict = existingFks.find(
+      (row) => row.CONSTRAINT_NAME.toLowerCase() === fk.name.toLowerCase()
+    );
+    if (nameConflict) {
+      throw new Error(
+        `Constraint name conflict: '${fk.name}' already exists on ${nameConflict.tableName}.${nameConflict.columnName}. Resolve manually before migrating.`
+      );
+    }
+
+    const tableConstraints = await getTableConstraintNames(connection, dbName, fk.table);
+    const tableNameConflict = tableConstraints.find(
+      (c) => c.CONSTRAINT_NAME.toLowerCase() === fk.name.toLowerCase()
+    );
+    if (tableNameConflict) {
+      throw new Error(
+        `Constraint name conflict: '${fk.name}' (${tableNameConflict.CONSTRAINT_TYPE}) already exists on ${fk.table}. Resolve manually before migrating.`
+      );
     }
 
     const actualTable = tableMap.get(fk.table.toLowerCase());
@@ -310,7 +383,58 @@ async function ensureUserAccountTable(connection, dbName, tableMap, dryRun) {
   const actualHousehold = tableMap.get('household');
 
   if (tables.length > 0) {
-    console.log(`[SKIP] Table ${tables[0].TABLE_NAME} already exists`);
+    const existingUserTable = tables[0].TABLE_NAME;
+    console.log(`[SKIP] Table ${existingUserTable} already exists`);
+
+    const existingUserFks = await getExistingForeignKeys(connection, dbName, 'user_account');
+    const userFks = existingUserFks.filter(
+      (row) =>
+        row.columnName === 'houseid' &&
+        row.refTableName === 'household' &&
+        row.refColumnName === 'houseid'
+    );
+
+    if (userFks.length > 0) {
+      const fk = userFks[0];
+      if (fk.deleteRule.toUpperCase() !== 'RESTRICT') {
+        throw new Error(
+          `Conflict on USER_ACCOUNT.HouseID: existing FK '${fk.CONSTRAINT_NAME}' has ON DELETE ${fk.deleteRule}, expected ON DELETE RESTRICT. Resolve manually before migrating.`
+        );
+      }
+      console.log(
+        `[SKIP] Foreign key USER_ACCOUNT.HouseID -> HOUSEHOLD.HouseID already exists with ON DELETE RESTRICT (${fk.CONSTRAINT_NAME})`
+      );
+    } else {
+      const [orphanUsers] = await connection.query(
+        `SELECT u.UserID, u.HouseID, u.Email
+         FROM \`${existingUserTable}\` u
+         LEFT JOIN \`${actualHousehold}\` h ON u.HouseID = h.HouseID
+         WHERE u.HouseID IS NOT NULL AND h.HouseID IS NULL`
+      );
+      if (orphanUsers.length > 0) {
+        throw new Error(
+          `Orphan USER_ACCOUNT.HouseID rows detected: ${JSON.stringify(orphanUsers)}. Resolve manually before adding FK_USER_HOUSEHOLD.`
+        );
+      }
+
+      const allSchemaFks = await getExistingForeignKeys(connection, dbName);
+      const fkNameConflict = allSchemaFks.find(
+        (row) => row.CONSTRAINT_NAME.toLowerCase() === 'fk_user_household'
+      );
+      if (fkNameConflict) {
+        throw new Error(
+          `Constraint name conflict: 'FK_USER_HOUSEHOLD' already exists on ${fkNameConflict.tableName}.${fkNameConflict.columnName}. Resolve manually before migrating.`
+        );
+      }
+
+      const addFkSql = `ALTER TABLE \`${existingUserTable}\` ADD CONSTRAINT FK_USER_HOUSEHOLD FOREIGN KEY (HouseID) REFERENCES \`${actualHousehold}\`(HouseID) ON DELETE RESTRICT`;
+      if (dryRun) {
+        console.log(`[DRY-RUN] Would run: ${addFkSql}`);
+      } else {
+        await connection.query(addFkSql);
+        console.log('[APPLIED] Added FK_USER_HOUSEHOLD (ON DELETE RESTRICT) to existing USER_ACCOUNT table');
+      }
+    }
   } else {
     const createSql = `
       CREATE TABLE USER_ACCOUNT (
@@ -325,7 +449,7 @@ async function ensureUserAccountTable(connection, dbName, tableMap, dryRun) {
         CONSTRAINT CHK_USER_ROLE CHECK (UserRole IN ('ADMIN', 'PROSUMER', 'CONSUMER')),
         CONSTRAINT CHK_ACCOUNT_STATUS CHECK (AccountStatus IN ('ACTIVE', 'INACTIVE')),
         CONSTRAINT FK_USER_HOUSEHOLD FOREIGN KEY (HouseID)
-          REFERENCES \`${actualHousehold}\`(HouseID) ON DELETE SET NULL
+          REFERENCES \`${actualHousehold}\`(HouseID) ON DELETE RESTRICT
       )
     `;
 
@@ -333,13 +457,12 @@ async function ensureUserAccountTable(connection, dbName, tableMap, dryRun) {
       console.log('[DRY-RUN] Would create USER_ACCOUNT table');
     } else {
       await connection.query(createSql);
-      console.log('[APPLIED] Created USER_ACCOUNT table');
+      console.log('[APPLIED] Created USER_ACCOUNT table (FK_USER_HOUSEHOLD ON DELETE RESTRICT)');
     }
   }
 
-  // Enforces ADMIN(HouseID IS NULL) and PROSUMER/CONSUMER(HouseID IS NOT NULL)
-  // via triggers because MySQL 8 forbids CHECK constraints referencing columns
-  // that participate in ON DELETE SET NULL foreign keys (Error 3823).
+  // Enforce ADMIN(HouseID IS NULL) and PROSUMER/CONSUMER(HouseID IS NOT NULL)
+  // via BEFORE INSERT / BEFORE UPDATE triggers cleanly alongside FK_USER_HOUSEHOLD ON DELETE RESTRICT.
   const [existingTriggers] = await connection.query(
     `SELECT LOWER(TRIGGER_NAME) AS triggerName
      FROM INFORMATION_SCHEMA.TRIGGERS
@@ -349,57 +472,39 @@ async function ensureUserAccountTable(connection, dbName, tableMap, dryRun) {
   const triggerNames = new Set(existingTriggers.map((t) => t.triggerName));
 
   const targetUserTable = tables.length > 0 ? tables[0].TABLE_NAME : 'USER_ACCOUNT';
+  const userAccountTriggers = [
+    { name: 'TRG_USER_ACCOUNT_BI', event: 'INSERT' },
+    { name: 'TRG_USER_ACCOUNT_BU', event: 'UPDATE' },
+  ];
 
-  if (!triggerNames.has('trg_user_account_bi')) {
-    const biSql = `
-      CREATE TRIGGER TRG_USER_ACCOUNT_BI
-      BEFORE INSERT ON \`${targetUserTable}\`
+  for (const trigger of userAccountTriggers) {
+    if (triggerNames.has(trigger.name.toLowerCase())) {
+      console.log(`[SKIP] Trigger ${trigger.name} already exists`);
+      continue;
+    }
+
+    const triggerSql = `
+      CREATE TRIGGER ${trigger.name}
+      BEFORE ${trigger.event} ON \`${targetUserTable}\`
       FOR EACH ROW
       BEGIN
-        IF NEW.UserRole = 'ADMIN' AND NEW.HouseID IS NOT NULL THEN
+        IF UPPER(NEW.UserRole) = 'ADMIN' AND NEW.HouseID IS NOT NULL THEN
           SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'ADMIN accounts must have HouseID set to NULL';
         END IF;
-        IF NEW.UserRole IN ('PROSUMER', 'CONSUMER') AND NEW.HouseID IS NULL THEN
+        IF UPPER(NEW.UserRole) IN ('PROSUMER', 'CONSUMER') AND NEW.HouseID IS NULL THEN
           SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'PROSUMER and CONSUMER accounts must have a valid HouseID';
         END IF;
       END
     `;
-    if (dryRun) {
-      console.log('[DRY-RUN] Would create trigger TRG_USER_ACCOUNT_BI');
-    } else {
-      await connection.query(biSql);
-      console.log('[APPLIED] Created trigger TRG_USER_ACCOUNT_BI');
-    }
-  } else {
-    console.log('[SKIP] Trigger TRG_USER_ACCOUNT_BI already exists');
-  }
 
-  if (!triggerNames.has('trg_user_account_bu')) {
-    const buSql = `
-      CREATE TRIGGER TRG_USER_ACCOUNT_BU
-      BEFORE UPDATE ON \`${targetUserTable}\`
-      FOR EACH ROW
-      BEGIN
-        IF NEW.UserRole = 'ADMIN' AND NEW.HouseID IS NOT NULL THEN
-          SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'ADMIN accounts must have HouseID set to NULL';
-        END IF;
-        IF NEW.UserRole IN ('PROSUMER', 'CONSUMER') AND NEW.HouseID IS NULL THEN
-          SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'PROSUMER and CONSUMER accounts must have a valid HouseID';
-        END IF;
-      END
-    `;
     if (dryRun) {
-      console.log('[DRY-RUN] Would create trigger TRG_USER_ACCOUNT_BU');
+      console.log(`[DRY-RUN] Would create trigger ${trigger.name}`);
     } else {
-      await connection.query(buSql);
-      console.log('[APPLIED] Created trigger TRG_USER_ACCOUNT_BU');
+      await connection.query(triggerSql);
+      console.log(`[APPLIED] Created trigger ${trigger.name}`);
     }
-  } else {
-    console.log('[SKIP] Trigger TRG_USER_ACCOUNT_BU already exists');
   }
 }
 
@@ -420,6 +525,7 @@ async function runMigration() {
     console.log('[OK] Verified all 6 existing core tables are present');
 
     await checkExistingTrigger(connection, dbName);
+    await checkExistingConstraints(connection, dbName);
 
     const conflicts = await validateExistingData(connection, tableMap);
     if (conflicts.length > 0) {

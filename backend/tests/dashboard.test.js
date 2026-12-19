@@ -250,7 +250,7 @@ test('Settlement creation blocks over-allocation beyond contract UnitsAgreed', a
     headers: {
       'Content-Type': 'application/json',
       Cookie: cookie,
-      'X-CSRF-Token': csrf,
+      'X-XSRF-TOKEN': csrf,
     },
     body: JSON.stringify({
       contractId: 1,

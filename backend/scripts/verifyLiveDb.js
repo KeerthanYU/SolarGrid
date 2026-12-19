@@ -167,7 +167,7 @@ async function runLiveVerification() {
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader(adminCookies),
-        'X-CSRF-Token': adminCookies['XSRF-TOKEN'],
+        'X-XSRF-TOKEN': adminCookies['XSRF-TOKEN'],
       },
       body: JSON.stringify({
         ownerName: `__CRUD Test ${suffix}`,
@@ -185,7 +185,7 @@ async function runLiveVerification() {
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader(adminCookies),
-        'X-CSRF-Token': adminCookies['XSRF-TOKEN'],
+        'X-XSRF-TOKEN': adminCookies['XSRF-TOKEN'],
       },
       body: JSON.stringify({
         houseId: createdHh.HouseID,
@@ -205,7 +205,7 @@ async function runLiveVerification() {
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader(prosCookies),
-        'X-CSRF-Token': prosCookies['XSRF-TOKEN'],
+        'X-XSRF-TOKEN': prosCookies['XSRF-TOKEN'],
       },
       body: JSON.stringify({
         meterId: sellerMeterId,
@@ -220,7 +220,7 @@ async function runLiveVerification() {
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader(consCookies),
-        'X-CSRF-Token': consCookies['XSRF-TOKEN'],
+        'X-XSRF-TOKEN': consCookies['XSRF-TOKEN'],
       },
       body: JSON.stringify({
         meterId: buyerMeterId,
@@ -237,7 +237,7 @@ async function runLiveVerification() {
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader(adminCookies),
-        'X-CSRF-Token': adminCookies['XSRF-TOKEN'],
+        'X-XSRF-TOKEN': adminCookies['XSRF-TOKEN'],
       },
       body: JSON.stringify({
         sellerHouseId: buyerHouseId,
@@ -254,7 +254,7 @@ async function runLiveVerification() {
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader(adminCookies),
-        'X-CSRF-Token': adminCookies['XSRF-TOKEN'],
+        'X-XSRF-TOKEN': adminCookies['XSRF-TOKEN'],
       },
       body: JSON.stringify({
         sellerHouseId: createdHh.HouseID,
@@ -301,7 +301,7 @@ async function runLiveVerification() {
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader(adminCookies),
-        'X-CSRF-Token': adminCookies['XSRF-TOKEN'],
+        'X-XSRF-TOKEN': adminCookies['XSRF-TOKEN'],
       },
       body: JSON.stringify({
         sellerHouseId,
@@ -322,7 +322,7 @@ async function runLiveVerification() {
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader(adminCookies),
-        'X-CSRF-Token': adminCookies['XSRF-TOKEN'],
+        'X-XSRF-TOKEN': adminCookies['XSRF-TOKEN'],
       },
       body: JSON.stringify({
         contractId: createdContract.ContractID,
@@ -339,7 +339,7 @@ async function runLiveVerification() {
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookieHeader(adminCookies),
-        'X-CSRF-Token': adminCookies['XSRF-TOKEN'],
+        'X-XSRF-TOKEN': adminCookies['XSRF-TOKEN'],
       },
       body: JSON.stringify({
         contractId: createdContract.ContractID,
@@ -365,7 +365,7 @@ async function runLiveVerification() {
       method: 'POST',
       headers: {
         Cookie: cookieHeader(adminCookies),
-        'X-CSRF-Token': adminCookies['XSRF-TOKEN'],
+        'X-XSRF-TOKEN': adminCookies['XSRF-TOKEN'],
       },
     });
     assert.equal(logoutRes.status, 200);
