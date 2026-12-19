@@ -1,0 +1,33 @@
+{
+  "name": "solargrid-backend",
+  "version": "1.0.0",
+  "description": "SOLARGRID - P2P Neighborhood Solar Microgrid Backend API",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "migrate": "node scripts/migrate.js",
+    "create-admin": "node scripts/createAdmin.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "solargrid",
+    "microgrid",
+    "p2p-energy",
+    "mysql",
+    "express"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "mysql2": "^3.12.0"
+  }
+}
